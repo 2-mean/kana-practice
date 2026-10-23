@@ -11,7 +11,7 @@
  *       off answer, field aliases …). error: why nothing could be read (Korean), else null.
  *   WordIO.sameWord(a, b, ctx?) → 'sure' | 'maybe' | false  (entries: { text, kanji, alts, meaning }; ctx: { kanjiReadings })
  *   WordIO.makeIndex(entries, extraKanjiReadings?) / findTarget(index, entry) / groupEntries(entries, extraKanjiReadings?)
- *   WordIO.mergeContent(base, incoming, { mode: 'merge'|'overwrite', typeGiven }) → { value, dropped }
+ *   WordIO.mergeContent(base, incoming, { mode: 'merge'|'overwrite', typeGiven, fileTag }) → { value, dropped }
  *   WordIO.diffContent(before, after) → [change] ; describeChange(change) → Korean
  *   WordIO.problemMessage(checkResult, input) → Korean ; problemsText(problems) → text to paste back to the AI
  *   WordIO.PROMPT, WordIO.EXAMPLE_JSON
@@ -1036,7 +1036,9 @@
    *   merge     — base's kana text stays (incoming readings that differ in hiragana become alts, ≤ 5), kanji form kept
    *               (or taken when base has none), meanings unioned (base's wording first), base's note kept and the
    *               incoming one appended with ' / ' when different, tag / reading / source / type kept unless empty (the
-   *               예시 tag yields to a real one).
+   *               예시 tag yields to a real one). fileTag (a string: an import into the book — the tag the file gives
+   *               the word): that tag replaces base's when it is given and differs; empty keeps base's, and the 예시 tag
+   *               never replaces a real one (user request: a word already in the book takes the file's new tag).
    *   overwrite — every field the incoming entry fills replaces base's; empty fields keep base's. alts: incoming
    *               alts when given, else base's readings the new text does not cover. typeGiven: incoming type explicit. */
   function mergeContent(base, inc, opts) {
@@ -1064,7 +1066,10 @@
     const nt = unionNote(B.note, I.note);
     v.note = nt.value;
     dropped.note = nt.dropped;
-    v.tag = B.tag && !(B.tag === EXAMPLE_TAG && I.tag) ? B.tag : (I.tag || B.tag);
+    if (typeof o.fileTag === 'string') {
+      const ft = o.fileTag.trim();
+      v.tag = ft && !(ft === EXAMPLE_TAG && B.tag) ? ft : B.tag;
+    } else v.tag = B.tag && !(B.tag === EXAMPLE_TAG && I.tag) ? B.tag : (I.tag || B.tag);
     v.reading = B.reading || I.reading;
     v.source = B.source || I.source;
     v.type = B.type || I.type;

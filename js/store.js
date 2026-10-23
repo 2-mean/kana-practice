@@ -1366,7 +1366,8 @@
     /* -------------------------------------------------------------- 가져오기 · 중복 정리 (docs/WORDS-FORMAT.md)
      * planImport / applyImport take WordIO.read(...).items (canonical inputs; _index = place in the file, _raw = as
      * written) and run the same code: validate → group the file's own duplicates (WordIO.groupEntries) → match each
-     * group against the book (same live id first, then WordIO.findTarget) → merge (WordIO.mergeContent) or add. The
+     * group against the book (same live id first, then WordIO.findTarget) → merge (WordIO.mergeContent; the file's tag
+     * replaces the entry's — fileTag) or add. The
      * plan is exact (tallies included), so the preview and the result always agree. Every write goes through the
      * paths add / update / remove use (LWW timestamps, touchWord → local save + cloud doc).
      * Stats: a source item with the target's own id (an export of this book) joins slot by slot, as importJSON does; an
@@ -1519,7 +1520,7 @@
           let m = null;
           if (mode === 'overwrite') m = IO.mergeContent(content, p.value, { mode: 'overwrite', typeGiven: p.typeGiven });
           else if (p.sameId && p.item.id === tid) { if (p.updatedAt > w.cur.updatedAt) content = contentFields(p.value); }
-          else m = IO.mergeContent(content, p.value, { mode: 'merge' });
+          else m = IO.mergeContent(content, p.value, { mode: 'merge', fileTag: g.value.tag });
           if (m) {
             content = m.value;
             dropped.alts.push(...m.dropped.alts);

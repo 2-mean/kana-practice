@@ -1175,9 +1175,16 @@
     const res = r || {};
     const added = res.added || 0, had = (res.skipped || 0) + (res.updated || 0), bad = (res.errors || []).length;
     const failed = bad ? ` ${bad}개는 넣지 못했어요.` : '';
-    if (!added && !bad) return { ok: true, text: '이미 모두 들어 있어요.' };
-    if (!added) return { ok: false, text: '넣은 단어가 없어요.' + failed };
-    return { ok: true, text: `${added}개를 추가했어요.` + (had ? ` (${had}개는 이미 있어요)` : '') + failed };
+    const n = retagCount(res);
+    const retagged = n ? ` 이미 있던 ${n}개는 태그를 바꿨어요.` : '';
+    if (!added && !bad) return { ok: true, text: '이미 모두 들어 있어요.' + retagged };
+    if (!added) return { ok: false, text: '넣은 단어가 없어요.' + retagged + failed };
+    return { ok: true, text: `${added}개를 추가했어요.` + (had ? ` (${had}개는 이미 있어요)` : '') + retagged + failed };
+  }
+  // Words already in the book whose tag an import changed (the file's tag replaces theirs).
+  function retagCount(res) {
+    const rows = res && Array.isArray(res.rows) ? res.rows : [];
+    return rows.filter((r) => r.action === 'update' && (r.changes || []).some((c) => c.field === 'tag')).length;
   }
 
   /* 가져오기 (docs/WORDS-FORMAT.md) — the Korean lines of the io view. */
@@ -1193,7 +1200,8 @@
     const c = (res && res.counts) || { add: (res && res.added) || 0, update: (res && res.updated) || 0, same: 0, dup: 0, problem: ((res && res.errors) || []).length };
     const parts = [];
     if (c.add) parts.push(`새로 추가 ${c.add}개`);
-    if (c.update) parts.push(`업데이트 ${c.update}개`);
+    const retag = retagCount(res);
+    if (c.update) parts.push(`업데이트 ${c.update}개` + (retag ? `(태그 변경 ${retag}개)` : ''));
     if (c.dup) parts.push(`중복 합침 ${c.dup}개`);
     let m = c.add || c.update ? `가져왔어요 — ${parts.join(' · ')}.` : '새로 넣거나 바꿀 단어가 없어요.';
     if (c.problem) m += ` 문제가 있는 ${c.problem}개는 넣지 않았어요.`;
@@ -1236,7 +1244,7 @@
     selectionTagsLine, selectionPref, selectionFromPref,
     FORMS, readingsOf, hiraganaOf, answerForms, defaultForm, resolveForm, formReadings,
     furiganaAll, readingsLine, foldKana, romajiToKanaAll, presetStatus, importPresetWords, presetMessage, altsFieldParse,
-    hintText, importResultMessage, exportFileName,
+    hintText, importResultMessage, retagCount, exportFileName,
     HINTS, hintLadder, hintSteps, hintLabel, hintLevel, countHint, alignSlots, skipSlots, josaKo, formNote, answerTexts, recordableChars,
     kanjiDataMissing,
   };
@@ -1748,7 +1756,7 @@
     const list = presetList();
     if (!list.length) return null;
     const box = h('div', { class: 'wpre' + (where === 'empty' ? ' is-empty' : '') });
-    box.appendChild(h('p', { class: 'wpre-lead' }, where === 'empty' ? '정리해 둔 단어 목록을 한 번에 넣을 수 있어요.' : '정리해 둔 단어 목록을 한 번에 넣어요. 이미 있는 단어는 건너뛰거나 합쳐요.'));
+    box.appendChild(h('p', { class: 'wpre-lead' }, where === 'empty' ? '정리해 둔 단어 목록을 한 번에 넣을 수 있어요.' : '정리해 둔 단어 목록을 한 번에 넣어요. 이미 있는 단어는 다시 넣지 않고 합쳐요. 태그는 목록의 태그로 바뀌어요.'));
     const ul = h('ul', { class: 'wpre-list' });
     const updaters = [];
     box.addEventListener('wpre-refresh', () => updaters.forEach((f) => f()));
@@ -2323,7 +2331,7 @@
       { value: 'merge', label: '합치기' }, { value: 'overwrite', label: '가져온 내용으로 덮어쓰기' },
     ], mode, (v) => { mode = v; modeHint.textContent = MODE_HINT[v]; preview(); }, 'wio-mode');
     const MODE_HINT = {
-      merge: '뜻 · 다른 읽기 · 메모는 모으고, 지금 단어장의 가나 · 태그는 그대로 둬요.',
+      merge: '뜻 · 다른 읽기 · 메모는 모으고, 태그는 가져온 태그로 바꿔요. 지금 단어장의 가나는 그대로 둬요.',
       overwrite: '가져온 파일에 적힌 칸으로 바꿔요. 비어 있는 칸과 연습 기록은 그대로예요.',
     };
     const modeHint = h('p', { class: 'seg-hint wio-mode-hint', 'aria-live': 'polite' }, MODE_HINT[mode]);
@@ -2555,6 +2563,8 @@
     const chips = h('ul', { class: 'wio-chips', 'aria-label': '미리보기 요약' },
       [['add', '새로 추가', c.add], ['update', '업데이트', c.update], ['same', '그대로', c.same], ['dup', '중복 합침', c.dup], ['problem', '문제', c.problem]]
         .map(([k, label, n]) => h('li', { class: 'wio-chip is-' + k + (n ? '' : ' is-zero') }, label + ' ', h('b', null, String(n)))));
+    const retag = retagCount(plan);
+    if (retag) chips.insertBefore(h('li', { class: 'wio-chip is-update' }, '그중 태그 변경 ', h('b', null, String(retag))), chips.children[2]);
     el.appendChild(chips);
     const MAX = 60;
     const section = (title, rows, render, open) => {
