@@ -454,6 +454,7 @@ html.pad-pen-near .gp:not(.is-disabled) .gp-big::before { top: -18px; }
   <button type="button" class="big go ghost" id="conjonly">활용 퀴즈만 랜덤</button>
   <button type="button" class="big dark go" id="retry">틀린 문제만</button>
   <button type="button" class="big go pickgo" id="pickgo" data-round="pick" hidden></button>
+  <button type="button" class="big go pickgo" id="missgo" data-round="miss" hidden></button>
   <p class="stat" id="stat"></p>
   <div class="weakbox" id="weak"></div>
   <h2 class="sh">한눈에 공부표</h2>
@@ -8013,7 +8014,7 @@ let rounds = load('quiz-round', {});            // set id → { q: ids still to 
 // which types that run was started with)
 const roundIds = (sets) => sets.flatMap((set) => qs(set).filter((q) => !q.follow).map((q) => q.id));
 const onSets = () => DATA.sets.filter((s) => !off[s.id]).map((s) => s.id);
-const roundTitle = (key) => key === 'pick' ? '골라 둔 단어' : key === 'sel' ? '선택한 유형' : DATA.sets.find((s) => s.id === key).title;
+const roundTitle = (key) => key === 'miss' ? '틀렸던 문제' : key === 'pick' ? '골라 둔 단어' : key === 'sel' ? '선택한 유형' : DATA.sets.find((s) => s.id === key).title;
 function renderSelRound(on) {
   const R = rounds.sel, n = roundIds(on.map((s) => s.id)).length;
   const names = (ids) => ids.map((id) => (DATA.sets.find((s) => s.id === id) || {}).title).filter(Boolean).join(' · ');
@@ -8024,20 +8025,28 @@ function renderSelRound(on) {
 // ---- 골라 둔 단어: words picked from a sentence's base-form list → their 단어 쓰기 question (한글 → 히라가나 기본형)
 const WW = {}; for (const q of DATA.q) if (q.set === 'wwrite') WW[q.rd] = q.id;
 let picked = load('quiz-pick', []).filter((r) => WW[r]);
+// ---- 틀렸던 문제: every question missed in any 도장깨기 + every word picked as unknown; they leave once a 「틀렸던 문제」 run clears them
+let missLog = load('quiz-misslog', null), pickLog = load('quiz-picklog', []);
+if (!missLog) { missLog = []; for (const R of Object.values(rounds)) if (R && R.m) for (const id of R.m.concat(R.r > 1 ? R.q : [])) if (!missLog.includes(id)) missLog.push(id); store('quiz-misslog', missLog); }   // first run: take what open runs already missed
+const logMiss = (id) => { if (!missLog.includes(id)) { missLog.push(id); store('quiz-misslog', missLog); } };
+const logPick = (id) => { if (!pickLog.includes(id)) { pickLog.push(id); store('quiz-picklog', pickLog); } };
+const unlogPick = (id) => { pickLog = pickLog.filter((x) => x !== id); store('quiz-picklog', pickLog); };
+const missIds = () => [...new Set(missLog.concat(pickLog))].filter((id) => BY[id]);
 function togglePick(r) {
   const id = WW[r]; if (!id) return;
   const R = rounds.pick, on = picked.includes(r);
-  if (on) { picked = picked.filter((x) => x !== r); if (R) { R.q = R.q.filter((x) => x !== id); R.m = R.m.filter((x) => x !== id); R.total--; } }
-  else { picked.push(r); if (R && !R.q.includes(id) && !R.m.includes(id)) { R.q.splice(1 + Math.floor(Math.random() * R.q.length), 0, id); R.total++; } }   // a run in progress picks it up too
+  if (on) { picked = picked.filter((x) => x !== r); unlogPick(id); if (R) { R.q = R.q.filter((x) => x !== id); R.m = R.m.filter((x) => x !== id); R.total--; } }
+  else { picked.push(r); logPick(id); if (R && !R.q.includes(id) && !R.m.includes(id)) { R.q.splice(1 + Math.floor(Math.random() * R.q.length), 0, id); R.total++; } }   // a run in progress picks it up too
   store('quiz-pick', picked); store('quiz-round', rounds);
 }
 function startRound(key, fresh) {
   let R = fresh ? null : rounds[key];
   if (R) { R.q = R.q.filter((id) => BY[id]); R.m = R.m.filter((id) => BY[id]); }
   if (!R || (!R.q.length && !R.m.length)) {
-    const sets = key === 'sel' ? onSets() : key === 'pick' ? [] : [key], ids = key === 'pick' ? picked.map((r) => WW[r]).filter(Boolean) : roundIds(sets);
+    const sets = key === 'sel' ? onSets() : key === 'pick' ? [] : [key], ids = key === 'miss' ? missIds() : key === 'pick' ? picked.map((r) => WW[r]).filter(Boolean) : roundIds(sets);
     if (!ids.length) return;
     R = rounds[key] = { sets, q: shuffle(ids), m: [], r: 1, total: ids.length };
+    if (key === 'miss') R.all = ids.slice();
   }
   store('quiz-round', rounds);
   run = { mode: 'round', set: key, recent: [], right: 0, n: 0, streak: 0 };
@@ -8052,6 +8061,7 @@ function roundStep() {
     if (!R.m.length) {
       const r = R.r; delete rounds[run.set]; store('quiz-round', rounds); top();
       if (run.set === 'pick') { picked = []; store('quiz-pick', picked); }   // all done: the list empties
+      if (run.set === 'miss') { const done = new Set(R.all || []); missLog = missLog.filter((x) => !done.has(x)); pickLog = pickLog.filter((x) => !done.has(x)); store('quiz-misslog', missLog); store('quiz-picklog', pickLog); }
       $('#stage').innerHTML = `<div class="card done"><h2>도장깨기 완료!</h2><p>「${esc(title)}」 ${R.total}문제를 ${r === 1 ? '한 번에' : r + '라운드 만에'} 다 맞혔어요.</p><div class="row"><button type="button" class="big dark" id="tohome">목록으로</button></div></div>`;
       return;
     }
@@ -8068,6 +8078,7 @@ function roundRecord(q, ok) {
   const base = q.follow ? q.id.replace(/-m$/, '') : q.id;
   const i = R.q.indexOf(base); if (i >= 0) R.q.splice(i, 1);
   if (!ok && !R.m.includes(base)) R.m.push(base);
+  if (!ok) logMiss(base);
   store('quiz-round', rounds);
 }
 // ---- 기록 옮기기: stats + grammar stats packed into one code (deflate + base64url); importing merges, keeping the record with more tries per item
@@ -8146,6 +8157,9 @@ function home() {
   $('#stat').textContent = c + w ? `지금까지 ${c + w}문제 · 정답률 ${Math.round(c / (c + w) * 100)}% · 틀린 채로 남은 문제 ${nw}개` : '';
   renderWeak();
   renderSelRound(on);
+  const MR = rounds.miss, mb = $('#missgo'), mn = missIds().length;
+  mb.hidden = !mn && !MR;
+  mb.innerHTML = MR ? `틀렸던 문제 도장깨기 이어하기<small>${prog(MR)} 맞힘 · ${MR.r}라운드</small>` : `틀렸던 문제 도장깨기 (${mn})<small>도장깨기에서 틀린 문제 + 모른다고 고른 단어</small>`;
   const PR = rounds.pick, pb = $('#pickgo');
   pb.hidden = !picked.length && !PR;
   pb.innerHTML = PR ? `골라 둔 단어 도장깨기 이어하기<small>${prog(PR)} 맞힘 · ${PR.r}라운드</small>` : `골라 둔 단어 도장깨기 (${picked.length})<small>문장에서 고른 단어 · 한글 → 히라가나 기본형</small>`;
@@ -8293,7 +8307,7 @@ document.addEventListener('click', (ev) => {
     case 'mkcode': case 'mklink': case 'loadcode': return syncAct(t.id);
     case 'loadnow': $('#syncnote').remove(); $('#syncbox').scrollIntoView(); return syncAct('loadcode');
     case 'skipnow': $('#syncnote').remove(); $('#synccode').value = ''; syncMsg(''); return;
-    case 'wipe': if (t.dataset.sure) { stats = {}; store('quiz-stats', stats); gstats = {}; store('quiz-gstats', gstats); rounds = {}; store('quiz-round', rounds); delete t.dataset.sure; t.textContent = '기록 지우기'; return home(); } t.dataset.sure = '1'; t.textContent = '정말 지울까요? 한 번 더 누르면 지워져요'; return;
+    case 'wipe': if (t.dataset.sure) { stats = {}; store('quiz-stats', stats); gstats = {}; store('quiz-gstats', gstats); rounds = {}; store('quiz-round', rounds); missLog = []; pickLog = []; store('quiz-misslog', missLog); store('quiz-picklog', pickLog); delete t.dataset.sure; t.textContent = '기록 지우기'; return home(); } t.dataset.sure = '1'; t.textContent = '정말 지울까요? 한 번 더 누르면 지워져요'; return;
   }
 });
 document.addEventListener('keydown', (ev) => {
