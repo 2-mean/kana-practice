@@ -174,7 +174,7 @@ textarea::placeholder{font:16px var(--ui);color:var(--ink3)}
 .wl2{font-size:13px;color:var(--ink3);width:100%}
 .wd{background:var(--hira-bg);border-radius:8px;padding:3px 9px;font-size:14px;color:var(--ink2);line-height:1.4}
 button.wd.pk{border:1.5px dashed var(--line2);font-family:inherit;text-align:left;cursor:pointer}button.wd.pk[aria-pressed="true"]{background:var(--shu-soft);border:1.5px solid var(--shu);color:var(--shu)}button.wd.pk[aria-pressed="true"]::before{content:"✓ ";font-weight:700}
-.pickgo{background:var(--shu-soft);color:var(--shu);border:1.5px solid var(--shu)}.pickgo small{display:block;font-size:13px;font-weight:400;margin-top:2px}
+.pickgo{background:var(--shu-soft);color:var(--shu);border:1.5px solid var(--shu)}.pickgo:disabled{opacity:.55}.pickgo small{display:block;font-size:13px;font-weight:400;margin-top:2px}
 .wd b{font:600 17px var(--jp);color:var(--hira);margin-right:2px}.wd i{font:normal 12px var(--jp);color:var(--ink3);margin:0 3px}
 .go.blue{background:var(--hira);color:var(--card)}
 mark{background:var(--tri-bg);color:var(--shu);border-radius:4px;padding:0 3px}
@@ -453,8 +453,8 @@ html.pad-pen-near .gp:not(.is-disabled) .gp-big::before { top: -18px; }
   <button type="button" class="big go ghost" id="wordsonly">단어만 랜덤</button>
   <button type="button" class="big go ghost" id="conjonly">활용 퀴즈만 랜덤</button>
   <button type="button" class="big dark go" id="retry">틀린 문제만</button>
-  <button type="button" class="big go pickgo" id="pickgo" data-round="pick" hidden></button>
-  <button type="button" class="big go pickgo" id="missgo" data-round="miss" hidden></button>
+  <button type="button" class="big go pickgo" id="pickgo" data-round="pick"></button>
+  <button type="button" class="big go pickgo" id="missgo" data-round="miss"></button>
   <p class="stat" id="stat"></p>
   <div class="weakbox" id="weak"></div>
   <h2 class="sh">한눈에 공부표</h2>
@@ -8158,11 +8158,11 @@ function home() {
   renderWeak();
   renderSelRound(on);
   const MR = rounds.miss, mb = $('#missgo'), mn = missIds().length;
-  mb.hidden = !mn && !MR;
-  mb.innerHTML = MR ? `틀렸던 문제 도장깨기 이어하기<small>${prog(MR)} 맞힘 · ${MR.r}라운드</small>` : `틀렸던 문제 도장깨기 (${mn})<small>도장깨기에서 틀린 문제 + 모른다고 고른 단어</small>`;
+  mb.disabled = !mn && !MR;
+  mb.innerHTML = MR ? `틀렸던 문제 도장깨기 이어하기<small>${prog(MR)} 맞힘 · ${MR.r}라운드</small>` : `틀렸던 문제 도장깨기 (${mn})<small>${mn ? '도장깨기에서 틀린 문제 + 모른다고 고른 단어' : '아직 없어요 · 도장깨기에서 틀리거나 단어를 고르면 쌓여요'}</small>`;
   const PR = rounds.pick, pb = $('#pickgo');
-  pb.hidden = !picked.length && !PR;
-  pb.innerHTML = PR ? `골라 둔 단어 도장깨기 이어하기<small>${prog(PR)} 맞힘 · ${PR.r}라운드</small>` : `골라 둔 단어 도장깨기 (${picked.length})<small>문장에서 고른 단어 · 한글 → 히라가나 기본형</small>`;
+  pb.disabled = !picked.length && !PR;
+  pb.innerHTML = PR ? `골라 둔 단어 도장깨기 이어하기<small>${prog(PR)} 맞힘 · ${PR.r}라운드</small>` : `골라 둔 단어 도장깨기 (${picked.length})<small>${picked.length ? '문장에서 고른 단어 · 한글 → 히라가나 기본형' : '문장 답 아래 단어를 누르면 담겨요'}</small>`;
   $('#retry').textContent = `틀린 문제만 (${nw})`; $('#retry').disabled = !nw;
   $('#go').disabled = !on.length;
 }
