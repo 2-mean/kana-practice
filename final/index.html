@@ -76,7 +76,10 @@ textarea::placeholder{font:16px var(--ui);color:var(--ink3)}
 .opt.right{border-color:var(--ok);background:var(--ok-soft)}.opt.wrong{border-color:var(--shu);background:var(--shu-soft)}
 .opt:disabled{cursor:default;color:var(--ink)}
 .fb{margin-top:16px;border-radius:12px;padding:12px 16px}
-.fb.ok{background:var(--ok-soft)}.fb.ng{background:var(--shu-soft)}
+.fb{background:var(--card2)}.fb.ok{background:var(--ok-soft)}
+.fb .mine{display:flex;gap:10px;align-items:baseline;padding-bottom:8px;margin-bottom:8px;border-bottom:1px dashed var(--line2)}.fb .mine span{font-size:13px;color:var(--ink3);flex:none}.fb .mine b{font:600 22px/1.5 var(--jp);overflow-wrap:anywhere}
+.fb:not(.ok):not(.ng) .h{color:var(--ink3);font-size:14px}
+.row.self{position:sticky;bottom:10px;z-index:1}.okb{background:var(--ok);color:var(--card)}.ngb{background:var(--shu);color:var(--card)}.fb.ng{background:var(--shu-soft)}
 .fb .h{font-weight:700;font-size:18px}.fb.ok .h{color:var(--ok)}.fb.ng .h{color:var(--shu)}
 .fb .ans{font:600 24px/1.65 var(--jp);margin-top:4px}
 .fb .miss{color:var(--shu);text-decoration:underline wavy var(--shu);text-underline-offset:5px}
@@ -278,7 +281,7 @@ function top() {
 }
 
 function show(q) {
-  run.q = q; run.done = false; top();
+  run.q = q; run.done = false; run.shown = false; top();
   if (run.mode === 'view') return showView(q);
   const st = $('#stage'), setTitle = DATA.sets.find((s) => s.id === q.set).title, seen = stats[q.id];
   const tag = seen ? (seen.s < 0 ? '<span class="pill red">틀렸던 문제</span>' : '') : '<span class="pill new">처음</span>';
@@ -295,8 +298,8 @@ function show(q) {
   } else {
     st.innerHTML = `<div class="card"><div class="kind"><span class="pill">${esc(setTitle)}</span>${esc(q.page)}${/^\d+$/.test(q.page) ? '쪽' : ''}${tag}</div>
       <div class="ko">${esc(q.ko)}</div>${q.shown ? `<div class="shown${q.conj ? ' cj' : ''}" lang="ja">${esc(q.shown)}</div>${q.conj ? `<div class="cjk"><span lang="ja">${q.kanji !== q.shown ? esc(q.kanji) + ' · ' : ''}</span>${esc(q.mean)}</div>` : ''}` : ''}${wordsHtml(q)}
-      <textarea id="ans" lang="ja" rows="2" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${q.k === 'blank' ? '괄호에 들어갈 말을 히라가나로' : q.word ? '단어를 히라가나로 (기본형)' : q.conj ? '바꾼 형태를 히라가나로' : '문장 전체를 히라가나로'}"></textarea>
-      <div class="row"><button type="button" class="big dark" id="ok">확인</button><button type="button" class="big ghost" id="give">모르겠어요</button></div>
+      <textarea id="ans" lang="ja" rows="2" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${q.k === 'blank' ? '괄호에 들어갈 말을 히라가나로' : q.word ? '단어를 히라가나로 (기본형)' : q.conj ? '바꾼 형태를 히라가나로' : '문장 전체를 히라가나로'} (종이에 써도 돼요)"></textarea>
+      <div class="row"><button type="button" class="big dark" id="ok">정답 보기</button><button type="button" class="big ghost" id="give">모르겠어요</button></div>
       ${q.hint ? `<button type="button" class="linkish" id="hintb">힌트: 문법 보기</button><div class="hint hid" id="hint">${esc(q.hint)}</div>` : ''}<div id="fb"></div></div>`;
   }
   scrollTo(0, 0);
@@ -332,19 +335,23 @@ function answerChoice(i) {
   $('#fb').innerHTML = `<div class="fb ${ok ? 'ok' : 'ng'}"><div class="h">${ok ? '맞았어요' : '틀렸어요'}</div>${ok ? '' : `<div class="ans" lang="ja">${esc(q.answer)}</div>`}<div class="why">${esc(q.why || '')}</div></div>` + nextBtn();
   settle();
 }
+// no Japanese keyboard everywhere, so no auto-grading: show the answer under the user's own, and the user marks it
 function answerWrite(give) {
-  if (run.done) return;
-  const q = run.q, val = $('#ans').value;
-  const r = give ? { ok: false, marks: null } : window.ExamCheck.check(q, val);
-  if (r.empty) { $('#fb').innerHTML = '<div class="fb ng"><div class="h">먼저 써 보세요</div></div>'; return; }
-  run.done = true; record(q, r.ok);
+  if (run.done || run.shown) return;
+  const q = run.q, val = $('#ans').value.trim();
   $('#ans').readOnly = true; $('#ans').blur();
-  const ansHtml = r.marks ? r.marks.map((m) => (m.ok ? esc(m.show) : `<span class="miss">${esc(m.show)}</span>`)).join(' ') : esc(q.rd);
-  const head = r.ok ? '맞았어요' : give ? '정답' : (r.kanji ? '히라가나로만 써요 · ' : '') + '빨간 부분이 달라요';
-  $('#fb').innerHTML = `<div class="fb ${r.ok ? 'ok' : 'ng'}"><div class="h">${head}</div>${r.ok ? '' : `<div class="ans" lang="ja">${ansHtml}</div>`}${q.k === 'blank' ? `<div class="ja" lang="ja">${esc(q.full)}</div>` : ''}${q.ja !== q.rd ? `<div class="ja" lang="ja">교재: ${esc(q.ja)}</div>` : ''}</div>`
-    + nextBtn() + (r.ok || give ? '' : '<button type="button" class="linkish" id="mine">내 답도 맞아요 (맞은 걸로)</button>');
-  settle();
+  const extra = (q.k === 'blank' ? `<div class="ja" lang="ja">${esc(q.full)}</div>` : '') + (q.ja !== q.rd ? `<div class="ja" lang="ja">교재: ${esc(q.ja)}</div>` : '');
+  if (give) {
+    run.done = true; record(q, false);
+    $('#fb').innerHTML = `<div class="fb ng"><div class="h">정답</div><div class="ans" lang="ja">${esc(q.rd)}</div>${extra}</div>` + nextBtn();
+    return settle();
+  }
+  run.shown = true;
+  $('#fb').innerHTML = `<div class="fb">${val ? `<div class="mine"><span>내 답</span><b lang="ja">${esc(val)}</b></div>` : ''}<div class="h">정답</div><div class="ans" lang="ja">${esc(q.rd)}</div>${extra}</div>
+    <div class="row self"><button type="button" class="big okb" id="selfok">맞음</button><button type="button" class="big ngb" id="selfng">틀림</button></div>`;
+  const fb = $('#fb'); if (fb) fb.scrollIntoView({ block: 'nearest' });
 }
+function selfMark(ok) { if (run.done) return; run.done = true; run.shown = false; record(run.q, ok); nextQ(); }
 
 document.addEventListener('click', (ev) => {
   const t = ev.target.closest('button'); if (!t) return;
@@ -360,7 +367,8 @@ document.addEventListener('click', (ev) => {
     case 'give': return answerWrite(true);
     case 'next': return nextQ();
     case 'hintb': return $('#hint').classList.toggle('hid');
-    case 'mine': { const st = stats[run.q.id]; st.w--; st.c++; st.s = 1; run.right++; store('quiz-stats', stats); top(); t.remove(); $('.fb .h').textContent = '맞은 걸로 했어요'; return; }
+    case 'selfok': return selfMark(true);
+    case 'selfng': return selfMark(false);
     case 'back': case 'tohome': return home();
     case 'wipe': if (t.dataset.sure) { stats = {}; store('quiz-stats', stats); delete t.dataset.sure; t.textContent = '기록 지우기'; return home(); } t.dataset.sure = '1'; t.textContent = '정말 지울까요? 한 번 더 누르면 지워져요'; return;
   }
@@ -371,6 +379,7 @@ document.addEventListener('keydown', (ev) => {
     if (run.done && $('#next')) { ev.preventDefault(); return nextQ(); }
     if (ev.target.id === 'ans') { ev.preventDefault(); return answerWrite(false); }
   }
+  if (run.shown && !run.done && (ev.key === '1' || ev.key === '2')) return selfMark(ev.key === '1');
   if (!run.done && /^[1-4]$/.test(ev.key) && document.querySelector('.opt') && ev.target.id !== 'ans') answerChoice(+ev.key - 1);
 });
 // ---- 문법 정리 (home page, folded): the book's grammar points with the book's own example sentences
