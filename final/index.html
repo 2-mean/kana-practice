@@ -129,6 +129,10 @@ textarea::placeholder{font:16px var(--ui);color:var(--ink3)}
 .pill.red{background:var(--shu-soft);color:var(--shu)}.pill.new{background:var(--tri-bg);color:var(--tri)}
 .row.next{position:sticky;bottom:10px;z-index:1}
 .go:disabled{opacity:.45}
+.syncbox{margin:18px 0 6px;border:1.5px solid var(--line);border-radius:14px;padding:10px 14px;background:var(--card)}.syncbox summary{font-weight:700;cursor:pointer}
+.syncbox textarea{width:100%;box-sizing:border-box;margin:8px 0;font:12px/1.4 ui-monospace,monospace;word-break:break-all}.syncbox .row .big{flex:1}
+.syncnote{border:2px solid var(--hira);border-radius:14px;padding:10px 14px;margin:0 0 12px;background:var(--card)}.syncnote p{margin:0 0 8px}.syncnote .row .big{flex:1}
+.syncmsg{font-size:14px;color:var(--ok);min-height:1em;margin:6px 0 0}.syncmsg.bad{color:var(--shu)}
 .shown.kr{font:600 52px/1.3 var(--jp);color:var(--ink);margin-top:6px}
 .weakbox{margin-top:12px;background:var(--card);border:1.5px solid var(--line);border-radius:14px;padding:12px 14px}.weakbox:empty{display:none}
 .weakbox h3{margin:0 0 6px;font-size:16px;color:var(--shu)}
@@ -190,8 +194,15 @@ mark{background:var(--tri-bg);color:var(--shu);border-radius:4px;padding:0 3px}
   <h2 class="sh">나올 유형</h2>
   <p class="note2">눌러서 끄고 켜요. 막대는 나오는 비율, 「익힘」은 2번 연속 맞힌 문제 수예요.</p>
   <ul class="chips" id="chips"></ul>
+  <details class="syncbox" id="syncbox"><summary>기록 옮기기 (폰 ↔ PC)</summary>
+    <p class="note2">기록은 기기마다 따로 저장돼요. 여기서 코드를 만들어 다른 기기에 붙여넣으면 두 기록이 합쳐져요. 문제마다 더 많이 푼 쪽 기록이 남아서, 같은 코드를 두 번 넣어도 괜찮아요.</p>
+    <div class="row"><button type="button" class="big ghost" id="mklink">링크로 복사</button><button type="button" class="big ghost" id="mkcode">코드로 복사</button></div>
+    <textarea id="synccode" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="다른 기기에서 복사한 코드를 여기에 붙여넣기"></textarea>
+    <button type="button" class="big dark" id="loadcode">코드 불러오기 (합치기)</button>
+    <p class="syncmsg" id="syncmsg" role="status"></p>
+  </details>
   <button type="button" class="linkish" id="wipe">기록 지우기</button>
-  <p class="note">기록은 이 기기에만 저장돼요. 8과 문제는 교재 89 · 90쪽 사진이 없어서 일반적인 표로 만들었어요. 109쪽의 取って는 오타라서 撮って로 고쳤어요.</p>
+  <p class="note">기록은 이 기기에 저장돼요 (다른 기기로는 「기록 옮기기」). 8과 문제는 교재 89 · 90쪽 사진이 없어서 일반적인 표로 만들었어요. 109쪽의 取って는 오타라서 撮って로 고쳤어요.</p>
 </main>
 <div id="quiz" class="hid">
   <div class="top"><div class="in"><button type="button" class="back" id="back">← 목록</button><span class="name" id="qname"></span><span class="cnt" id="qcnt"></span></div></div>
@@ -303,6 +314,68 @@ function renderWeak() {
     ${byG.length ? `<p class="wg sub">${byG.filter(([g]) => g.startsWith('1그룹')).map(([g, t]) => `<span class="${lv(t)}" lang="ja">${esc(GHEAD[g])} ${pct(t)}%</span>`).join('')}${weakG && pct(weakG[1]) < 80 ? `<em>제일 약한 곳: <span lang="ja">${esc(weakG[0])}</span></em>` : ''}</p>` : ''}
     <details class="wgrid"><summary>문법별 전체 (그룹마다 정답률 %)</summary><ul class="wrows">${pats.map((p) => `<li><b lang="ja">${esc(p)}</b><span class="chips2">${cols.filter((g) => cell[p + '|' + g]).map((g) => { const c = cell[p + '|' + g]; return `<span class="${lv(c)}" lang="ja">${esc(GHEAD[g])} ${pct(c)}<small>/${c.c + c.w}</small></span>`; }).join('')}</span></li>`).join('')}</ul>
       <p class="note2">활용 퀴즈 · 작문 · 괄호 · て형/ない형 기록을 합친 정답률이에요. 작은 숫자는 푼 횟수. 1그룹은 끝 글자별로 나눴어요.</p></details>`;
+}
+// ---- 기록 옮기기: stats + grammar stats packed into one code (deflate + base64url); importing merges, keeping the record with more tries per item
+const b64u = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const unb64u = (s) => { s = s.replace(/-/g, '+').replace(/_/g, '/'); const b = atob(s + '==='.slice((s.length + 3) % 4)); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
+const pipeBytes = async (u8, stream) => new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(stream)).arrayBuffer());
+async function packCode() {
+  const raw = new TextEncoder().encode(JSON.stringify({ v: 1, s: stats, g: gstats }));
+  if (typeof CompressionStream === 'function') return 'JPQ1' + b64u(await pipeBytes(raw, new CompressionStream('deflate-raw')));
+  return 'JPQ0' + b64u(raw);
+}
+async function unpackCode(code) {
+  code = String(code || '').replace(/\s+/g, '').replace(/^.*#sync=/, '');
+  const kind = code.slice(0, 4), body = code.slice(4);
+  let raw;
+  if (kind === 'JPQ1') { if (typeof DecompressionStream !== 'function') throw new Error('이 브라우저는 압축 코드를 못 읽어요'); raw = await pipeBytes(unb64u(body), new DecompressionStream('deflate-raw')); }
+  else if (kind === 'JPQ0') raw = unb64u(body);
+  else throw new Error('코드 모양이 달라요 (JPQ로 시작해야 해요)');
+  const d = JSON.parse(new TextDecoder().decode(raw));
+  if (!d || d.v !== 1 || typeof d.s !== 'object' || typeof d.g !== 'object') throw new Error('코드 내용을 읽을 수 없어요');
+  return d;
+}
+const tries = (r) => (r && (r.c | 0) + (r.w | 0)) || 0;
+const okRec = (r) => r && typeof r === 'object' && Number.isFinite(r.c) && Number.isFinite(r.w) && Number.isFinite(r.s);
+// same code imported twice changes nothing: per item, the record with more tries wins (ties keep this device's)
+function mergeInto(mine, theirs) {
+  let n = 0;
+  for (const k of Object.keys(theirs)) { const r = theirs[k]; if (!okRec(r)) continue; if (tries(r) > tries(mine[k])) { mine[k] = { c: r.c, w: r.w, s: r.s }; n++; } }
+  return n;
+}
+async function importCode(code) {
+  const d = await unpackCode(code);
+  const a = mergeInto(stats, d.s), b = mergeInto(gstats, d.g);
+  store('quiz-stats', stats); store('quiz-gstats', gstats);
+  return a + b;
+}
+function syncMsg(t, bad) { const m = $('#syncmsg'); m.textContent = t; m.className = 'syncmsg' + (bad ? ' bad' : ''); }
+async function copyText(t) { try { await navigator.clipboard.writeText(t); return true; } catch (e) { const x = $('#synccode'); x.value = t; x.select(); try { return document.execCommand('copy'); } catch (e2) { return false; } } }
+async function syncAct(id) {
+  try {
+    if (id === 'mkcode' || id === 'mklink') {
+      if (!Object.keys(stats).length && !Object.keys(gstats).length) return syncMsg('아직 옮길 기록이 없어요.', true);
+      // a link always points at the GitHub Pages copy (the local file and the claude.ai frame have no address to share)
+      const code = await packCode(), base = /github\.io$/.test(location.hostname) ? location.href.replace(/#.*$/, '') : 'https://2-mean.github.io/kana-practice/final/';
+      const text = id === 'mklink' ? base + '#sync=' + code : code;
+      $('#synccode').value = text;
+      const ok = await copyText(text);
+      syncMsg((id === 'mklink' ? '다른 기기에서 이 링크를 열면 「합치기」가 떠요. ' : '') + (ok ? '복사했어요. 다른 기기에 붙여넣으면 돼요' : '아래 칸을 길게 눌러 복사하세요') + ` (${text.length.toLocaleString()}자)`);
+    } else if (id === 'loadcode') {
+      const n = await importCode($('#synccode').value);
+      home(); syncMsg(n ? `불러왔어요. ${n}개 항목이 더 많이 푼 기록으로 바뀌었어요.` : '이미 같은 기록이에요. 바뀐 게 없어요.');
+    }
+  } catch (e) { const m = e && e.message || ''; syncMsg('불러오지 못했어요: ' + (/[가-힣]/.test(m) ? m : '코드가 잘렸거나 바뀌었어요. 처음부터 끝까지 다시 복사해 보세요.'), true); }
+}
+// opened from a share link (#sync=…): ask before merging, then drop the code from the address bar
+function checkSyncLink() {
+  const m = /#sync=([A-Za-z0-9_-]+)/.exec(location.hash); if (!m) return;
+  try { history.replaceState(null, '', location.href.replace(/#.*$/, '')); } catch (e) {}
+  $('#synccode').value = m[1]; $('#syncbox').open = true;
+  syncMsg('다른 기기의 기록 코드가 들어왔어요. 「코드 불러오기」를 누르면 합쳐요.');
+  const b = document.createElement('div'); b.className = 'syncnote'; b.id = 'syncnote';
+  b.innerHTML = '<p>다른 기기에서 보낸 <b>기록 코드</b>가 있어요. 이 기기 기록과 합칠까요?</p><div class="row"><button type="button" class="big dark" id="loadnow">합치기</button><button type="button" class="big ghost" id="skipnow">안 할래요</button></div>';
+  $('#go').before(b);
 }
 function home() {
   $('#quiz').classList.add('hid'); $('#home').classList.remove('hid');
@@ -440,6 +513,9 @@ document.addEventListener('click', (ev) => {
     case 'selfok': return selfMark(true);
     case 'selfng': return selfMark(false);
     case 'back': case 'tohome': return home();
+    case 'mkcode': case 'mklink': case 'loadcode': return syncAct(t.id);
+    case 'loadnow': $('#syncnote').remove(); $('#syncbox').scrollIntoView(); return syncAct('loadcode');
+    case 'skipnow': $('#syncnote').remove(); $('#synccode').value = ''; syncMsg(''); return;
     case 'wipe': if (t.dataset.sure) { stats = {}; store('quiz-stats', stats); gstats = {}; store('quiz-gstats', gstats); delete t.dataset.sure; t.textContent = '기록 지우기'; return home(); } t.dataset.sure = '1'; t.textContent = '정말 지울까요? 한 번 더 누르면 지워져요'; return;
   }
 });
@@ -520,6 +596,7 @@ function renderCheat() {
 }
 renderCheat();
 home();
+checkSyncLink();
 }
 </script>
 </body>
