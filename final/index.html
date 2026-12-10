@@ -173,6 +173,8 @@ textarea::placeholder{font:16px var(--ui);color:var(--ink3)}
 .words{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;align-items:center}
 .wl2{font-size:13px;color:var(--ink3);width:100%}
 .wd{background:var(--hira-bg);border-radius:8px;padding:3px 9px;font-size:14px;color:var(--ink2);line-height:1.4}
+button.wd.pk{border:1.5px dashed var(--line2);font-family:inherit;text-align:left;cursor:pointer}button.wd.pk[aria-pressed="true"]{background:var(--shu-soft);border:1.5px solid var(--shu);color:var(--shu)}button.wd.pk[aria-pressed="true"]::before{content:"✓ ";font-weight:700}
+.pickgo{background:var(--shu-soft);color:var(--shu);border:1.5px solid var(--shu)}.pickgo small{display:block;font-size:13px;font-weight:400;margin-top:2px}
 .wd b{font:600 17px var(--jp);color:var(--hira);margin-right:2px}.wd i{font:normal 12px var(--jp);color:var(--ink3);margin:0 3px}
 .go.blue{background:var(--hira);color:var(--card)}
 mark{background:var(--tri-bg);color:var(--shu);border-radius:4px;padding:0 3px}
@@ -451,6 +453,7 @@ html.pad-pen-near .gp:not(.is-disabled) .gp-big::before { top: -18px; }
   <button type="button" class="big go ghost" id="wordsonly">단어만 랜덤</button>
   <button type="button" class="big go ghost" id="conjonly">활용 퀴즈만 랜덤</button>
   <button type="button" class="big dark go" id="retry">틀린 문제만</button>
+  <button type="button" class="big go pickgo" id="pickgo" data-round="pick" hidden></button>
   <p class="stat" id="stat"></p>
   <div class="weakbox" id="weak"></div>
   <h2 class="sh">한눈에 공부표</h2>
@@ -8003,24 +8006,36 @@ function penGrade(give) {
 }
 // ---- 도장깨기: every question of one type once, in random order; the missed ones come back (shuffled) after each
 // round until every one is right. Progress is kept per type (quiz-round), so leaving and coming back resumes it.
+// progress: cleared (answered right in some round) / all questions in the run
+const prog = (R) => `${R.total - R.q.length - R.m.length}/${R.total}`;
 let rounds = load('quiz-round', {});            // set id → { q: ids still to do this round, m: missed this round, r: round no., total }
 // key: a set id (the button beside each type) or 'sel' (every type switched on, the button under the list; R.sets keeps
 // which types that run was started with)
 const roundIds = (sets) => sets.flatMap((set) => qs(set).filter((q) => !q.follow).map((q) => q.id));
 const onSets = () => DATA.sets.filter((s) => !off[s.id]).map((s) => s.id);
-const roundTitle = (key) => key === 'sel' ? '선택한 유형' : DATA.sets.find((s) => s.id === key).title;
+const roundTitle = (key) => key === 'pick' ? '골라 둔 단어' : key === 'sel' ? '선택한 유형' : DATA.sets.find((s) => s.id === key).title;
 function renderSelRound(on) {
   const R = rounds.sel, n = roundIds(on.map((s) => s.id)).length;
   const names = (ids) => ids.map((id) => (DATA.sets.find((s) => s.id === id) || {}).title).filter(Boolean).join(' · ');
   $('#selround').innerHTML = R
-    ? `<button type="button" class="roundb wide" data-round="sel">선택한 유형 도장깨기 이어하기<small>${R.r}라운드 · ${R.q.length}개 남음${R.m.length ? ` · 틀림 ${R.m.length}` : ''} · ${esc(names(R.sets || []))}</small></button>${n ? `<button type="button" class="linkish" data-round="sel" data-fresh="1">지금 켜 둔 유형으로 새로 시작 (${n}문제)</button>` : ''}`
+    ? `<button type="button" class="roundb wide" data-round="sel">선택한 유형 도장깨기 이어하기<small>${prog(R)} 맞힘 · ${R.r}라운드 · ${esc(names(R.sets || []))}</small></button>${n ? `<button type="button" class="linkish" data-round="sel" data-fresh="1">지금 켜 둔 유형으로 새로 시작 (${n}문제)</button>` : ''}`
     : `<button type="button" class="roundb wide" data-round="sel"${n ? '' : ' disabled'}>켜 둔 유형 전부 도장깨기<small>${n ? `${on.length}개 유형 · ${n}문제를 한 번씩` : '유형을 하나 이상 켜 주세요'}</small></button>`;
+}
+// ---- 골라 둔 단어: words picked from a sentence's base-form list → their 단어 쓰기 question (한글 → 히라가나 기본형)
+const WW = {}; for (const q of DATA.q) if (q.set === 'wwrite') WW[q.rd] = q.id;
+let picked = load('quiz-pick', []).filter((r) => WW[r]);
+function togglePick(r) {
+  const id = WW[r]; if (!id) return;
+  const R = rounds.pick, on = picked.includes(r);
+  if (on) { picked = picked.filter((x) => x !== r); if (R) { R.q = R.q.filter((x) => x !== id); R.m = R.m.filter((x) => x !== id); R.total--; } }
+  else { picked.push(r); if (R && !R.q.includes(id) && !R.m.includes(id)) { R.q.splice(1 + Math.floor(Math.random() * R.q.length), 0, id); R.total++; } }   // a run in progress picks it up too
+  store('quiz-pick', picked); store('quiz-round', rounds);
 }
 function startRound(key, fresh) {
   let R = fresh ? null : rounds[key];
   if (R) { R.q = R.q.filter((id) => BY[id]); R.m = R.m.filter((id) => BY[id]); }
   if (!R || (!R.q.length && !R.m.length)) {
-    const sets = key === 'sel' ? onSets() : [key], ids = roundIds(sets);
+    const sets = key === 'sel' ? onSets() : key === 'pick' ? [] : [key], ids = key === 'pick' ? picked.map((r) => WW[r]).filter(Boolean) : roundIds(sets);
     if (!ids.length) return;
     R = rounds[key] = { sets, q: shuffle(ids), m: [], r: 1, total: ids.length };
   }
@@ -8036,6 +8051,7 @@ function roundStep() {
   if (!R.q.length) {
     if (!R.m.length) {
       const r = R.r; delete rounds[run.set]; store('quiz-round', rounds); top();
+      if (run.set === 'pick') { picked = []; store('quiz-pick', picked); }   // all done: the list empties
       $('#stage').innerHTML = `<div class="card done"><h2>도장깨기 완료!</h2><p>「${esc(title)}」 ${R.total}문제를 ${r === 1 ? '한 번에' : r + '라운드 만에'} 다 맞혔어요.</p><div class="row"><button type="button" class="big dark" id="tohome">목록으로</button></div></div>`;
       return;
     }
@@ -8122,7 +8138,7 @@ function home() {
   const on = DATA.sets.filter((s) => !off[s.id]), total = on.reduce((a, s) => a + setWeight(s.id), 0);
   $('#chips').innerHTML = DATA.sets.map((s) => {
     const pct = off[s.id] || !total ? 0 : Math.round(setWeight(s.id) / total * 100);
-    const R = rounds[s.id], rb = `<button type="button" class="roundb" data-round="${esc(s.id)}" aria-label="${esc(s.title)} 도장깨기">${R ? `이어하기<small>${R.r}라운드 · ${R.q.length}개 남음${R.m.length ? ` · 틀림 ${R.m.length}` : ''}</small>` : `도장깨기<small>${roundIds([s.id]).length}문제 한 번씩</small>`}</button>`;
+    const R = rounds[s.id], rb = `<button type="button" class="roundb" data-round="${esc(s.id)}" aria-label="${esc(s.title)} 도장깨기">${R ? `이어하기<small>${prog(R)} · ${R.r}라운드</small>` : `도장깨기<small>${roundIds([s.id]).length}문제 한 번씩</small>`}</button>`;
     return `<li class="chiprow"><button type="button" class="chip" data-set="${esc(s.id)}" aria-pressed="${!off[s.id]}"><span class="box"></span><span class="tx"><b>${esc(s.title)}</b><span class="d">${esc(s.desc)}</span><span class="meter"><i style="width:${pct}%"></i></span></span><span class="pc">${off[s.id] ? '끔' : pct + '%'}<small>익힘 ${learned(s.id)}/${s.n}</small></span></button>${rb}</li>`;
   }).join('');
   const all = Object.values(stats), c = all.reduce((a, s) => a + s.c, 0), w = all.reduce((a, s) => a + s.w, 0);
@@ -8130,6 +8146,9 @@ function home() {
   $('#stat').textContent = c + w ? `지금까지 ${c + w}문제 · 정답률 ${Math.round(c / (c + w) * 100)}% · 틀린 채로 남은 문제 ${nw}개` : '';
   renderWeak();
   renderSelRound(on);
+  const PR = rounds.pick, pb = $('#pickgo');
+  pb.hidden = !picked.length && !PR;
+  pb.innerHTML = PR ? `골라 둔 단어 도장깨기 이어하기<small>${prog(PR)} 맞힘 · ${PR.r}라운드</small>` : `골라 둔 단어 도장깨기 (${picked.length})<small>문장에서 고른 단어 · 한글 → 히라가나 기본형</small>`;
   $('#retry').textContent = `틀린 문제만 (${nw})`; $('#retry').disabled = !nw;
   $('#go').disabled = !on.length;
 }
@@ -8161,7 +8180,7 @@ function nextQ() {
   show(BY[id]);
 }
 function top() {
-  if (run.mode === 'round') { const R = rounds[run.set]; $('#qname').textContent = roundTitle(run.set) + ' 도장깨기'; $('#qcnt').textContent = R ? `${R.r}라운드 · 남은 ${R.q.length}${R.m.length ? ' · 틀림 ' + R.m.length : ''}` : ''; return; }
+  if (run.mode === 'round') { const R = rounds[run.set]; $('#qname').textContent = roundTitle(run.set) + ' 도장깨기'; $('#qcnt').textContent = R ? `${prog(R)} · ${R.r}라운드${R.m.length ? ' · 틀림 ' + R.m.length : ''}` : ''; return; }
   $('#qname').textContent = run.mode === 'wrong' ? '틀린 문제만' : run.mode === 'view' ? '답이랑 같이 보기' : run.mode === 'words' ? '단어만 랜덤' : run.mode === 'conj' ? '활용 퀴즈' : '랜덤';
   $('#qcnt').textContent = run.mode === 'view' ? run.n + '번째' : run.n ? `${run.right}/${run.n} 정답${run.streak > 1 ? ` · ${run.streak}연속` : ''}` : '';
 }
@@ -8209,7 +8228,8 @@ function showView(q) {
   $('#next').focus({ preventScroll: true });
   scrollTo(0, 0);
 }
-const wordsHtml = (q) => q.words && q.words.length ? `<div class="words"><span class="wl2">단어 기본형</span>${q.words.map(([r, m, w]) => `<span class="wd"><b lang="ja">${esc(r)}</b>${w && w !== r ? `<i lang="ja">${esc(w)}</i>` : ''} ${esc(m)}</span>`).join('')}</div>` : '';
+// each base-form word is a button: tapping it puts the word into 「골라 둔 단어」 (한글 → 히라가나 기본형 쓰기, 도장깨기)
+const wordsHtml = (q) => q.words && q.words.length ? `<div class="words"><span class="wl2">단어 기본형 · 모르는 단어를 누르면 「골라 둔 단어」 도장깨기에 담겨요</span>${q.words.map(([r, m, w]) => { const inner = `<b lang="ja">${esc(r)}</b>${w && w !== r ? `<i lang="ja">${esc(w)}</i>` : ''} ${esc(m)}`; return WW[r] ? `<button type="button" class="wd pk" data-pick="${esc(r)}" aria-pressed="${picked.includes(r)}">${inner}</button>` : `<span class="wd">${inner}</span>`; }).join('')}</div>` : '';
 const nextBtn = () => '<div class="row next"><button type="button" class="big dark" id="next">다음 문제 →</button></div>';
 function record(q, ok) {
   const st = stats[q.id] || (stats[q.id] = { c: 0, w: 0, s: 0 });
@@ -8249,6 +8269,7 @@ function selfMark(ok) { if (run.done) return; run.done = true; run.shown = false
 
 document.addEventListener('click', (ev) => {
   const t = ev.target.closest('button'); if (!t) return;
+  if (t.dataset.pick) { togglePick(t.dataset.pick); t.setAttribute('aria-pressed', picked.includes(t.dataset.pick)); t.blur(); return; }
   if (t.dataset.round) return startRound(t.dataset.round, t.dataset.fresh === '1');
   if (t.classList.contains('chip')) { const id = t.dataset.set; if (off[id]) delete off[id]; else off[id] = true; store('quiz-off', off); return home(); }
   if (t.classList.contains('opt')) return answerChoice(+t.dataset.i);
