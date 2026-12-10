@@ -165,7 +165,7 @@ textarea::placeholder{font:16px var(--ui);color:var(--ink3)}
 .cbh{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;margin-bottom:4px}.cbh b{font-size:16px;color:var(--hira)}.cbh span{font:13px var(--jp);color:var(--ink3)}
 .cb ul{list-style:none;margin:0;padding:0}.cb li{display:flex;flex-wrap:wrap;gap:2px 10px;padding:4px 0;border-top:1px dashed var(--line)}.cb li:first-child{border-top:0}
 .cp{font:600 17px var(--jp);min-width:8.5em}.ck{font-size:14px;color:var(--ink2)}.cb li.dim{opacity:.55}
-.shown.cj{font-size:28px;color:var(--ink)}.cjk{font:16px var(--jp);color:var(--ink3);margin-top:2px}
+.shown.cj{font-size:27px;font-weight:700;color:var(--ink);margin-top:4px}.cjk{font-size:13px;color:var(--ink3);margin-top:4px}.cjk summary{cursor:pointer;list-style:none;display:inline-block;padding:2px 8px;border:1px solid var(--line);border-radius:999px}.cjk summary::-webkit-details-marker{display:none}.cjk span{display:block;font:15px var(--jp);margin-top:4px}
 .words{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;align-items:center}
 .wl2{font-size:13px;color:var(--ink3);width:100%}
 .wd{background:var(--hira-bg);border-radius:8px;padding:3px 9px;font-size:14px;color:var(--ink2);line-height:1.4}
@@ -459,7 +459,7 @@ function show(q) {
       <div class="opts">${run.opts.map((o, i) => `<button type="button" class="opt${jpOpt ? ' jp' : ''}" data-i="${i}"${jpOpt ? ' lang="ja"' : ''}><span class="k">${i + 1}</span>${esc(o)}</button>`).join('')}</div><p class="keyhint">키보드: 1~4 고르기 · 다시 번호나 Enter 다음</p><div id="fb"></div></div>`;
   } else {
     st.innerHTML = `<div class="card"><div class="kind"><span class="pill">${esc(setTitle)}</span>${esc(q.page)}${/^\d+$/.test(q.page) ? '쪽' : ''}${tag}</div>
-      <div class="ko">${esc(q.ko)}</div>${q.shown ? `<div class="shown${q.conj ? ' cj' : q.kread ? ' kr' : ''}" lang="ja">${esc(q.shown)}</div>${q.conj ? `<div class="cjk"><span lang="ja">${q.kanji !== q.shown ? esc(q.kanji) + ' · ' : ''}</span>${esc(q.mean)}</div>` : ''}` : ''}
+      <div class="ko">${esc(q.ko)}</div>${q.conj ? `<div class="shown cj">${esc(q.mean)}</div><details class="cjk"><summary>히라가나 · 한자 보기</summary><span lang="ja">${esc(q.shown)}${q.kanji && q.kanji !== q.shown ? ' · ' + esc(q.kanji) : ''}</span></details>` : q.shown ? `<div class="shown${q.kread ? ' kr' : ''}" lang="ja">${esc(q.shown)}</div>` : ''}
       <textarea id="ans" lang="ja" rows="2" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${q.k === 'blank' ? '괄호에 들어갈 말을 히라가나로' : q.word ? '단어를 히라가나로 (기본형)' : q.kread ? '읽기를 히라가나로' : q.conj ? '바꾼 형태를 히라가나로' : '문장 전체를 히라가나로'} (종이에 써도 돼요)"></textarea>${wordsHtml(q)}
       <div class="row"><button type="button" class="big dark" id="ok">정답 보기</button><button type="button" class="big ghost" id="give">모르겠어요</button></div>
       ${q.hint ? `<button type="button" class="linkish" id="hintb">힌트: 문법 보기</button><div class="hint hid" id="hint">${esc(q.hint)}</div>` : ''}<div id="fb"></div></div>`;
@@ -504,6 +504,7 @@ function answerWrite(give) {
   if (run.done || run.shown) return;
   const q = run.q, val = $('#ans').value.trim();
   $('#ans').readOnly = true; $('#ans').blur();
+  const cjk = document.querySelector('details.cjk'); if (cjk) cjk.open = true;   // 활용: show the verb's kana and kanji with the answer
   const extra = (q.k === 'blank' ? `<div class="ja" lang="ja">${esc(q.full)}</div>` : '') + (q.ja !== q.rd ? `<div class="ja" lang="ja">교재: ${esc(q.ja)}</div>` : '');
   if (give) {
     run.done = true; record(q, false);
