@@ -129,7 +129,16 @@ textarea::placeholder{font:16px var(--ui);color:var(--ink3)}
 .pill.red{background:var(--shu-soft);color:var(--shu)}.pill.new{background:var(--tri-bg);color:var(--tri)}
 .row.next{position:sticky;bottom:10px;z-index:1}
 .go:disabled{opacity:.45}
-.weak{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0 0;font-size:14px}.weak:empty{display:none}.weak b{width:100%;font-size:13px;color:var(--ink3)}.weak span{background:var(--shu-soft);color:var(--shu);border-radius:8px;padding:3px 9px;font:600 14px var(--jp)}
+.weakbox{margin-top:12px;background:var(--card);border:1.5px solid var(--line);border-radius:14px;padding:12px 14px}.weakbox:empty{display:none}
+.weakbox h3{margin:0 0 6px;font-size:16px;color:var(--shu)}
+.wk{margin:0;padding-left:22px;display:grid;gap:4px}.wk li b{font-size:15px}.wk li b span{font-family:var(--jp)}.wk li>span{display:block;font-size:13px;color:var(--shu)}
+.wk0{margin:0;font-size:14px;color:var(--ink3)}
+.wg{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0 0;font-size:14px}.wg span{border-radius:8px;padding:2px 9px;font-weight:600}.wg em{font-style:normal;font-size:13px;color:var(--shu)}
+.wg .bad,.wgrid td.bad{background:var(--shu-soft);color:var(--shu)}.wg .mid,.wgrid td.mid{background:var(--tri-bg);color:var(--tri)}.wg .good,.wgrid td.good{background:var(--ok-soft);color:var(--ok)}
+.wgrid{margin-top:10px}.wgrid summary{cursor:pointer;font-size:14px;color:var(--ink2)}
+.wgrid table{border-collapse:separate;border-spacing:2px;font-size:13px;margin-top:6px}.wgrid th{text-align:left;font-weight:600;white-space:nowrap;padding:3px 4px}.wgrid tbody th{font:600 13px var(--jp)}
+.wgrid td{text-align:center;padding:3px 4px;border-radius:5px;font-weight:700;min-width:3.2em}.wgrid td small{display:block;font-weight:400;font-size:10px;opacity:.8}.wgrid td.na{color:var(--ink3)}
+.keyhint{font-size:12px;color:var(--ink3);margin:8px 0 0}@media (hover:none){.keyhint{display:none}}
 #cheat{display:grid;gap:10px;margin-top:12px}
 .cs{background:var(--card);border:1.5px solid var(--line);border-radius:14px;padding:12px 14px}
 .cs h3{margin:0 0 8px;font-size:16px;color:var(--shu)}
@@ -167,7 +176,7 @@ mark{background:var(--tri-bg);color:var(--shu);border-radius:4px;padding:0 3px}
   <button type="button" class="big go ghost" id="conjonly">활용 퀴즈만 랜덤</button>
   <button type="button" class="big dark go" id="retry">틀린 문제만</button>
   <p class="stat" id="stat"></p>
-  <p class="weak" id="weak"></p>
+  <div class="weakbox" id="weak"></div>
   <h2 class="sh">한눈에 공부표</h2>
   <div id="cheat"></div>
   <h2 class="sh">문법 정리</h2>
@@ -244,6 +253,48 @@ function setWeight(id) {
 const pickBy = (items, w) => { const ws = items.map(w), sum = ws.reduce((a, b) => a + b, 0); let r = Math.random() * sum; for (let i = 0; i < items.length; i++) { r -= ws[i]; if (r <= 0) return items[i]; } return items[items.length - 1]; };
 const learned = (set) => qs(set).filter((q) => (stats[q.id] || {}).s >= 2).length;
 
+// ---- 내 약점: grammar-point records (gstats) folded into group × grammar, 활용 + 작문 + て/ない형 together
+function parseGk(k) {
+  let m = /^(?:작문 · )?(\d)그룹 · (.+)$/.exec(k);
+  if (m) return { g: +m[1], p: m[2] };
+  m = /^(て형|ない형) · (\d)그룹/.exec(k);                       // て형 · ない형 drill: 'て형 · 1그룹: く → いて'
+  if (m) return { g: +m[2], p: m[1] };
+  m = /^(て형|ない형) · 예외/.exec(k); if (m) return { g: 1, p: m[1] };
+  m = /^작문 · (.+)$/.exec(k); if (m) return { g: 0, p: m[1] };  // ~から · が ほしい · 형용사 すぎる: no group
+  return null;
+}
+const normP = (p) => p.replace(/: .*$/, '').replace(/方\(かた\)/, '方').replace(/^~すぎる$/, 'ます형 + すぎる');
+function renderWeak() {
+  const GK = new Set(DATA.q.map((q) => q.gk).filter(Boolean));
+  const cell = {};                                    // 'p|g' → {c, w}
+  for (const k of Object.keys(gstats)) {
+    if (!GK.has(k)) continue;
+    const x = parseGk(k); if (!x) continue;
+    const key = normP(x.p) + '|' + x.g, c = cell[key] || (cell[key] = { c: 0, w: 0 });
+    c.c += gstats[k].c; c.w += gstats[k].w;
+  }
+  const keys = Object.keys(cell).filter((k) => cell[k].c + cell[k].w > 0);
+  if (!keys.length) { $('#weak').innerHTML = ''; return; }
+  const pct = (c) => Math.round(c.c / (c.c + c.w) * 100);
+  const lv = (c) => { const p = pct(c); return p < 60 ? 'bad' : p < 80 ? 'mid' : 'good'; };
+  const gName = (g) => g ? g + '그룹' : '';
+  // weakest: at least 3 tries, lowest accuracy first
+  const ranked = keys.filter((k) => cell[k].c + cell[k].w >= 3).sort((a, b) => pct(cell[a]) - pct(cell[b]) || cell[b].w - cell[a].w);
+  const worst = ranked.filter((k) => pct(cell[k]) < 80).slice(0, 5);
+  // per group
+  const byG = [1, 2, 3].map((g) => { const t = { c: 0, w: 0 }; for (const k of keys) if (k.endsWith('|' + g)) { t.c += cell[k].c; t.w += cell[k].w; } return [g, t]; }).filter(([, t]) => t.c + t.w);
+  const weakG = byG.slice().sort((a, b) => pct(a[1]) - pct(b[1]))[0];
+  // grid
+  const pats = Array.from(new Set(keys.map((k) => k.split('|')[0])));
+  const order = (p) => /^ます형/.test(p) ? 0 : /^て형/.test(p) ? 1 : /^た형/.test(p) ? 2 : /ない/.test(p) ? 3 : 4;
+  pats.sort((a, b) => order(a) - order(b));
+  const has0 = keys.some((k) => k.endsWith('|0'));
+  const td = (p, g) => { const c = cell[p + '|' + g]; return c ? `<td class="${lv(c)}">${pct(c)}%<small>${c.c + c.w}</small></td>` : '<td class="na">·</td>'; };
+  $('#weak').innerHTML = `<h3>내 약점</h3>
+    ${worst.length ? `<ol class="wk">${worst.map((k) => { const [p, g] = k.split('|'), c = cell[k]; return `<li><b>${esc(gName(+g))}${+g ? ' · ' : ''}<span lang="ja">${esc(p)}</span></b><span>${pct(c)}% · ${c.w}번 틀림</span></li>`; }).join('')}</ol>` : '<p class="wk0">아직 뚜렷한 약점이 없어요 (3번 이상 푼 문법 기준).</p>'}
+    ${byG.length ? `<p class="wg">${byG.map(([g, t]) => `<span class="${lv(t)}">${g}그룹 ${pct(t)}%</span>`).join('')}${weakG && pct(weakG[1]) < 80 ? `<em>${weakG[0]}그룹이 제일 약해요</em>` : ''}</p>` : ''}
+    <details class="wgrid"><summary>문법 × 그룹 전체 표</summary><div class="tw"><table><thead><tr><th>문법</th><th>1그룹</th><th>2그룹</th><th>3그룹</th>${has0 ? '<th>그룹 없음</th>' : ''}</tr></thead><tbody>${pats.map((p) => `<tr><th lang="ja">${esc(p)}</th>${td(p, 1)}${td(p, 2)}${td(p, 3)}${has0 ? td(p, 0) : ''}</tr>`).join('')}</tbody></table></div><p class="note2">활용 퀴즈 · 작문 · 괄호 · て형/ない형 기록을 합친 정답률이에요. 작은 숫자는 푼 횟수.</p></details>`;
+}
 function home() {
   $('#quiz').classList.add('hid'); $('#home').classList.remove('hid');
   const on = DATA.sets.filter((s) => !off[s.id]), total = on.reduce((a, s) => a + setWeight(s.id), 0);
@@ -254,9 +305,7 @@ function home() {
   const all = Object.values(stats), c = all.reduce((a, s) => a + s.c, 0), w = all.reduce((a, s) => a + s.w, 0);
   const nw = Object.keys(stats).filter((id) => BY[id] && stats[id].s < 0 && !off[BY[id].set]).length;
   $('#stat').textContent = c + w ? `지금까지 ${c + w}문제 · 정답률 ${Math.round(c / (c + w) * 100)}% · 틀린 채로 남은 문제 ${nw}개` : '';
-  const GK = new Set(DATA.q.map((q) => q.gk).filter(Boolean));
-  const weak = Object.keys(gstats).filter((k) => GK.has(k) && gstats[k].s < 0).sort((a, b) => gstats[a].s - gstats[b].s).slice(0, 6);
-  $('#weak').innerHTML = weak.length ? '<b>자주 나올 약한 문법</b>' + weak.map((k) => `<span lang="ja">${esc(k)}</span>`).join('') : '';
+  renderWeak();
   $('#retry').textContent = `틀린 문제만 (${nw})`; $('#retry').disabled = !nw;
   $('#go').disabled = !on.length;
 }
@@ -301,7 +350,7 @@ function show(q) {
     const promptJp = /[ぁ-ゖァ-ヺ一-鿿]/.test(q.prompt);
     st.innerHTML = `<div class="card"><div class="kind"><span class="pill">${esc(setTitle)}</span>${tag}</div>
       <div class="prompt${q.big ? ' big' : ''}${promptJp ? '' : ' kor'}"${promptJp ? ' lang="ja"' : ''}>${esc(q.prompt)}</div>${q.sub ? `<div class="sub">${esc(q.sub)}</div>` : ''}<div class="ask">${esc(q.ask)}</div>
-      <div class="opts">${run.opts.map((o, i) => `<button type="button" class="opt${jpOpt ? ' jp' : ''}" data-i="${i}"${jpOpt ? ' lang="ja"' : ''}><span class="k">${i + 1}</span>${esc(o)}</button>`).join('')}</div><div id="fb"></div></div>`;
+      <div class="opts">${run.opts.map((o, i) => `<button type="button" class="opt${jpOpt ? ' jp' : ''}" data-i="${i}"${jpOpt ? ' lang="ja"' : ''}><span class="k">${i + 1}</span>${esc(o)}</button>`).join('')}</div><p class="keyhint">키보드: 1~4 고르기 · 다시 번호나 Enter 다음</p><div id="fb"></div></div>`;
   } else {
     st.innerHTML = `<div class="card"><div class="kind"><span class="pill">${esc(setTitle)}</span>${esc(q.page)}${/^\d+$/.test(q.page) ? '쪽' : ''}${tag}</div>
       <div class="ko">${esc(q.ko)}</div>${q.shown ? `<div class="shown${q.conj ? ' cj' : ''}" lang="ja">${esc(q.shown)}</div>${q.conj ? `<div class="cjk"><span lang="ja">${q.kanji !== q.shown ? esc(q.kanji) + ' · ' : ''}</span>${esc(q.mean)}</div>` : ''}` : ''}
@@ -389,7 +438,13 @@ document.addEventListener('keydown', (ev) => {
     if (ev.target.id === 'ans') { ev.preventDefault(); return answerWrite(false); }
   }
   if (run.shown && !run.done && (ev.key === '1' || ev.key === '2')) { ev.preventDefault(); return selfMark(ev.key === '1'); }
-  if (!run.done && /^[1-4]$/.test(ev.key) && document.querySelector('.opt') && ev.target.id !== 'ans') answerChoice(+ev.key - 1);
+  if (/^[1-4]$/.test(ev.key) && document.querySelector('.opt') && ev.target.id !== 'ans') {
+    ev.preventDefault();
+    if (!run.done) { run.at = Date.now(); return answerChoice(+ev.key - 1); }
+    // after answering, a number key moves on (ignored for a moment so a double press doesn't skip the explanation)
+    if ($('#next') && Date.now() - (run.at || 0) > 400) return nextQ();
+  }
+  if (ev.key === ' ' && run.done && $('#next') && ev.target.tagName !== 'TEXTAREA') { ev.preventDefault(); return nextQ(); }
 });
 // ---- 문법 정리 (home page, folded): the book's grammar points with the book's own example sentences
 function renderGram() {
