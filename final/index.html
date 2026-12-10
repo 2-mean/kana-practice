@@ -7863,7 +7863,9 @@ const qs = (set) => DATA.q.filter((q) => q.set === set);
 // grammar questions (활용 · て/ない형) share one record per grammar point (q.gk): missing なくても いいです with one verb raises it for every verb
 let gstats = load('quiz-gstats', {});
 function qWeight(id) {
-  const q = BY[id], st = q && q.gk ? gstats[q.gk] : stats[id];
+  // sentence questions (작문 · 괄호) go by their own record: the very sentence missed comes back; their grammar record
+  // (gk '작문 · …') only feeds 내 약점. 활용 · て/ない형 still share one record per group × grammar.
+  const q = BY[id], st = q && q.gk && !q.gk.startsWith('작문 · ') ? gstats[q.gk] : stats[id];
   if (!st) return 1.5;
   return st.s < 0 ? Math.min(5, 1 + 2 * -st.s) : Math.max(0.15, Math.pow(0.5, st.s));
 }
